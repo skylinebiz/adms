@@ -7,6 +7,7 @@
 import { prisma } from "./db/client";
 import { appLogger as logger } from "./logger";
 import { computeRetentionCutoff, getOrCreatePlatformSettings } from "./utils/retention";
+import { UNVERIFIED_SIGNUP_TTL_HOURS } from "./utils/emailVerification";
 
 export interface RetentionSweepResult {
   retentionDays: number;
@@ -16,6 +17,7 @@ export interface RetentionSweepResult {
   deletedDeviceRawLogs: number;
   deletedUnregisteredDevicePings: number;
   deletedDeviceCommands: number;
+  deletedUnverifiedCompanies: number;
 }
 
 // Deletes rows older than the configured data retention window
@@ -24,7 +26,13 @@ export interface RetentionSweepResult {
 // their webhook delivery history), raw request/device logs, unregistered-
 // device ping logs, and device command history are all in scope; Devices,
 // Companies, AdminUsers, and PendingDevice (live "not yet claimed" state,
-// not historical log data) are never touched.
+// not historical log data) are never touched by the retention window.
+//
+// One exception: a public signup whose email was never verified within
+// UNVERIFIED_SIGNUP_TTL_HOURS is deleted whole (company and its admins), so
+// junk signups don't pile up and their slug/email are freed. Only companies
+// where every admin is unverified and no device is registered qualify;
+// every account that existed before email verification was marked verified.
 export async function runRetentionSweep(): Promise<RetentionSweepResult> {
   const settings = await getOrCreatePlatformSettings(prisma);
   const cutoff = computeRetentionCutoff(settings.dataRetentionDays);
@@ -36,6 +44,13 @@ export async function runRetentionSweep(): Promise<RetentionSweepResult> {
     prisma.unregisteredDevicePing.deleteMany({ where: { createdAt: { lt: cutoff } } }),
     prisma.deviceCommand.deleteMany({ where: { createdAt: { lt: cutoff } } }),
   ]);
+  const unverifiedCompanies = await prisma.company.deleteMany({
+    where: {
+      createdAt: { lt: new Date(Date.now() - UNVERIFIED_SIGNUP_TTL_HOURS * 60 * 60 * 1000) },
+      adminUsers: { some: {}, every: { emailVerifiedAt: null } },
+      devices: { none: {} },
+    },
+  });
 
   const result: RetentionSweepResult = {
     retentionDays: settings.dataRetentionDays,
@@ -45,6 +60,7 @@ export async function runRetentionSweep(): Promise<RetentionSweepResult> {
     deletedDeviceRawLogs: deviceRawLogs.count,
     deletedUnregisteredDevicePings: unregisteredDevicePings.count,
     deletedDeviceCommands: deviceCommands.count,
+    deletedUnverifiedCompanies: unverifiedCompanies.count,
   };
 
   const totalDeleted =
@@ -52,7 +68,8 @@ export async function runRetentionSweep(): Promise<RetentionSweepResult> {
     result.deletedRawRequestLogs +
     result.deletedDeviceRawLogs +
     result.deletedUnregisteredDevicePings +
-    result.deletedDeviceCommands;
+    result.deletedDeviceCommands +
+    result.deletedUnverifiedCompanies;
   if (totalDeleted > 0) {
     logger.info(result, "data retention sweep deleted expired rows");
   }

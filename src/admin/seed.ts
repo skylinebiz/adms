@@ -24,6 +24,7 @@ export async function seedBootstrapAdmin() {
       role: "SUPER_ADMIN",
       companyId: null,
       mustChangePassword: true,
+      emailVerifiedAt: new Date(),
     },
   });
 

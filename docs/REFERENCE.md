@@ -259,7 +259,10 @@ A few implementation details worth knowing:
    start, so there's no manual migration step and no race between multiple
    containers trying to migrate at once.
 
-3. Sign up a company at `http://<host>:8080/admin/signup`, then point a
+3. Configure email under **admin panel → Settings → Email (SMTP)** and
+   **Public URL** (public signup needs it, see
+   [Self-signup](#self-signup-companies)). Then sign up a company at
+   `http://<host>:8080/admin/signup`, then point a
    device at `<host>:8080/<your-company-slug>/<any-secret>` (see
    [Company + device URLs](#company--device-urls) below).
 
@@ -290,9 +293,28 @@ Individual companies don't need a super_admin to onboard them — anyone can
 create their own company from `/admin/signup`: a company name, a URL slug
 (see [Company + device URLs](#company--device-urls) below), an email, and a
 password. This creates the company and its first admin account
-(`company_admin`, scoped to that company only) in one step, already logged
-in. The bootstrap super_admin above is only for the platform operator
+(`company_admin`, scoped to that company only) and emails a verification
+link. The account can't sign in until the link is clicked (it works for 24
+hours; signing in with the right password offers to resend it). A signup
+that is never verified is deleted after 48 hours, freeing its slug and
+email. The bootstrap super_admin above is only for the platform operator
 account — every company after that signs itself up.
+
+Signup also refuses known disposable email domains, has a hidden honeypot
+field for bots, and can require a Cloudflare Turnstile check (**Settings →
+Signup CAPTCHA**, optional).
+
+**Public signup needs email.** Set **Settings → Email (SMTP)** and **Public
+URL** (the address people use to reach the server, used in email links).
+SMTP changes must pass **Send test email** before they can be saved, and
+the server re-checks the connection on save. Until both are set, signup is
+unavailable even with Public signups on. The same email settings power
+**Forgot password** on the login page (a single-use reset link, valid 60
+minutes). For Zoho Mail: `smtp.zoho.in` (India) or `smtp.zoho.com`,
+SSL/TLS on port 465, the full address as username and an app-specific
+password if two-factor sign-in is on; the from address must be that mailbox
+or one of its aliases. The SMTP password is stored encrypted with a key
+derived from `JWT_SECRET`; changing `JWT_SECRET` means re-entering it.
 
 Self-signup is on by default. A super_admin can turn it off under **admin
 panel → Settings → Public signups**. While it's off, the signup endpoint
@@ -431,7 +453,8 @@ platform-wide (one value, applies across every company). Default:
 webhook delivery history), Raw Data Dump entries, Raw Request Log
 entries, Unregistered Devices ping history, and device command history.
 Companies, devices, and admin accounts are never touched, regardless of
-age.
+age, with one exception: a public signup still unverified after 48 hours
+(every admin unverified, no devices) is deleted whole.
 
 A background sweep in `worker.ts` enforces this once an hour (and once
 immediately on worker startup) — there is no manual trigger and no undo.
@@ -755,7 +778,7 @@ See [`.env.example`](../.env.example) for the full list. Notable ones:
 | `DEVICE_OFFLINE_THRESHOLD_MS`                        | How long (ms) after last contact a device is still shown as ONLINE (default `300000` = 5 min) — see [Device online/offline status](#device-onlineoffline-status)                              |
 | `WORKER_POLL_INTERVAL_MS` / `WORKER_BATCH_SIZE`      | How often / how many rows the worker claims per tick                                                                                                                                          |
 
-Four settings are **not** env vars, even though they used to be (or you
+Several settings are **not** env vars, even though they used to be (or you
 might expect them to be) — they're platform-wide values stored in the
 database, changed from the admin panel (**Settings**, super admin only),
 not `.env`, and take effect immediately with no restart:
@@ -764,6 +787,8 @@ not `.env`, and take effect immediately with no restart:
 - **Webhook max attempts** (default 5) and **webhook timeout** (default
   8000 ms) — see [Webhook delivery](#webhook-delivery) above.
 - **Public signups** (default on) — see [Self-signup](#self-signup-companies) above.
+- **Email (SMTP)**, **Public URL** and **Signup CAPTCHA** (Turnstile keys) —
+  also under [Self-signup](#self-signup-companies).
 
 ### adms.adrk.in's configuration
 

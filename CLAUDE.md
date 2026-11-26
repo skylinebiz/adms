@@ -54,8 +54,8 @@ bound to `127.0.0.1:5432` (matches `DATABASE_URL` in `.env.example`). Copy
 - **Admin emails are lowercased and trimmed** in zod schemas on signup, login,
   and admin-user create/update, and in the seed. Keep that on any new path that
   accepts an email.
-- **Password forms need a confirm field** (signup, new admin user, reset); the
-  server API takes a single `password`.
+- **Password forms need a confirm field** (signup, new admin user, reset,
+  forgot-password reset); the server API takes a single `password`.
 - Public signup and login are rate limited (`middleware/rateLimit.ts`);
   `TRUST_PROXY_HOPS` controls client-IP detection behind a proxy.
 
@@ -91,6 +91,20 @@ reading it all.
   configured URLs), looked up case-insensitively, and reserved words
   (admin/api/health) can never be slugs.
 - A super admin can disable public signup (Settings; `signup-status` is public).
+- **Signup email verification (2.23.0):** signup creates the admin with
+  `emailVerifiedAt` null and emails a link (`/admin/verify-email`); login is
+  refused (403 `EMAIL_NOT_VERIFIED`) until verified. Admins created by
+  another admin or the seed are verified on creation. Signup is only open
+  while signups are on AND mail is configured (SMTP + `publicBaseUrl`).
+  Guards: honeypot field `website`, optional Turnstile, disposable-domain
+  list (`src/utils/disposableEmail.ts`, vendored). Forgot password uses the
+  same mail and always answers identically.
+- **SMTP/Turnstile settings** live in `PlatformSettings`; secrets are
+  encrypted (`utils/secretBox.ts`, key from `JWT_SECRET`) and never
+  returned. SMTP changes are verified live on PATCH; the stored password is
+  reused only for the same host. Tests swap the transport with
+  `setMailTransportFactory`; only `tests/security/signupVerification.spec.ts`
+  touches the mail/signup settings (restores them after).
   The seeded bootstrap super admin has `mustChangePassword: true`.
 
 ### Device protocol (`src/adms`)
@@ -158,7 +172,8 @@ reading it all.
   uses 10). `runRetentionSweep()` in `src/retentionSweep.ts` runs hourly and at
   startup from the worker, deleting punches (cascading deliveries), raw logs,
   unregistered pings and command history. Never deletes companies, devices,
-  admin users or pending-device summaries.
+  admin users or pending-device summaries, except a public signup unverified
+  for 48 hours (all admins unverified, no devices), deleted whole.
 - Raw logs store request bodies in full (no truncation since 2.20.0). List
   endpoints return `bodySize`; bodies load on demand via
   `GET /api/raw-requests/:id` and `GET /api/devices/:id/raw-logs/:logId`.
@@ -171,8 +186,8 @@ reading it all.
   sortable column). Don't add sorting on computed/free-text columns.
 - Row actions are icon-only `IconButton`s (lucide-react) with hover labels.
 - Devices page: Edit (definition only), Webhook, and Commands are separate
-  dialogs. Settings is one card with one Save button (signups, retention,
-  webhook delivery, date/time display).
+  dialogs. Settings is one card with one Save button (signups, SMTP, public
+  URL, Turnstile, retention, webhook delivery, date/time display).
 - Date/time display format is a per-browser `localStorage` preference
   (`utils/dateFormat.ts`); punch times follow `formatPunchTime`/`formatAccurateTime`.
 - App version comes from `package.json` via public `GET /api/admin/version`.

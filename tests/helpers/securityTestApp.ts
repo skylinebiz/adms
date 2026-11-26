@@ -54,6 +54,7 @@ export async function createAdmin(role: Role, companyId: string | null): Promise
       passwordHash: "unused-in-these-tests",
       role,
       companyId: role === "SUPER_ADMIN" ? null : companyId,
+      emailVerifiedAt: new Date(),
     },
   });
   const token = signAdminToken({ sub: user.id, email: user.email, role, companyId: user.companyId });

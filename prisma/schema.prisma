@@ -49,6 +49,24 @@ model AdminUser {
   companyId    String?
   company      Company?  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   mustChangePassword Boolean @default(false)
+  // Null until the owner clicks the link emailed at public signup. An
+  // unverified account cannot log in, and the worker's retention sweep
+  // deletes a company whose admins are all still unverified after
+  // UNVERIFIED_SIGNUP_TTL_HOURS (see src/utils/emailVerification.ts).
+  // Accounts created by another admin, or by the seed, are verified on
+  // creation; the migration that added this marked every existing row
+  // verified.
+  emailVerifiedAt            DateTime?
+  // sha256 of the single-use token in the emailed link (the raw token is
+  // never stored), its expiry, and when it was last sent (resend throttle).
+  emailVerificationTokenHash String?   @unique
+  emailVerificationExpiresAt DateTime?
+  emailVerificationSentAt    DateTime?
+  // Forgot-password: sha256 of the single-use token in the emailed reset
+  // link, its expiry, and when it was last sent (resend throttle).
+  passwordResetTokenHash     String?   @unique
+  passwordResetExpiresAt     DateTime?
+  passwordResetSentAt        DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -349,6 +367,30 @@ model PlatformSettings {
   // may create new companies. When false, only a super_admin can create
   // companies and their admins, from the admin panel.
   signupsEnabled Boolean @default(true)
+
+  // Public origin of this deployment (e.g. https://adms.adrk.in), used to
+  // build links in outgoing email. Not derived from the request's Host
+  // header, which a client controls.
+  publicBaseUrl String?
+
+  // Outgoing mail (signup verification). Required while signupsEnabled is
+  // true; optional otherwise. Every save is checked against the live SMTP
+  // server first (see src/admin/settings.ts). smtpSecurity is "ssl"
+  // (implicit TLS, usually 465), "starttls" (usually 587) or "none".
+  // Secrets are stored encrypted (src/utils/secretBox.ts) and never
+  // returned by the API.
+  smtpHost        String?
+  smtpPort        Int?
+  smtpSecurity    String?
+  smtpUser        String?
+  smtpPasswordEnc String?
+  smtpFromEmail   String?
+  smtpFromName    String?
+
+  // Cloudflare Turnstile on the public signup form. Optional: when both
+  // keys are set, signup requires a valid Turnstile token.
+  turnstileSiteKey      String?
+  turnstileSecretKeyEnc String?
 
   updatedAt DateTime @updatedAt
 

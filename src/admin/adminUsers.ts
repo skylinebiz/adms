@@ -14,6 +14,7 @@ function toPublicUser(user: {
   role: string;
   companyId: string | null;
   mustChangePassword: boolean;
+  emailVerifiedAt: Date | null;
   createdAt: Date;
 }) {
   return {
@@ -22,6 +23,8 @@ function toPublicUser(user: {
     role: user.role,
     companyId: user.companyId,
     mustChangePassword: user.mustChangePassword,
+    // Null until a public signup clicks its verification link (see auth.ts).
+    emailVerifiedAt: user.emailVerifiedAt,
     createdAt: user.createdAt,
   };
 }
@@ -96,7 +99,15 @@ adminUsersRouter.post("/", async (req, res) => {
   const passwordHash = await bcrypt.hash(password, 12);
   const user = await prisma.adminUser
     .create({
-      data: { email, passwordHash, role, companyId: role === "SUPER_ADMIN" ? null : companyId ?? null },
+      // Created by another admin, who vouches for the address: no email
+      // verification step (that only applies to public signup).
+      data: {
+        email,
+        passwordHash,
+        role,
+        companyId: role === "SUPER_ADMIN" ? null : companyId ?? null,
+        emailVerifiedAt: new Date(),
+      },
     })
     .catch((err) => {
       if (err?.code === "P2002") return "conflict" as const;

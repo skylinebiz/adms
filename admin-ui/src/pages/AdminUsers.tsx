@@ -5,6 +5,7 @@ import DataTable, { Column } from "../components/DataTable";
 import { useDataTable } from "../hooks/useDataTable";
 import { KeyRound, Trash2 } from "lucide-react";
 import IconButton from "../components/IconButton";
+import { formatDateTime } from "../utils/dateFormat";
 
 export default function AdminUsers() {
   const { user } = useAuth();
@@ -105,6 +106,24 @@ export default function AdminUsers() {
 
   const columns: Column<AdminUserSummary>[] = [
     { key: "email", header: "Email", sortable: true, render: (u) => u.email },
+    {
+      // Not sortable: computed from a nullable timestamp, no index.
+      key: "verified",
+      header: "Email status",
+      render: (u) =>
+        u.emailVerifiedAt ? (
+          <span className="badge badge-verified" title={`Verified ${formatDateTime(u.emailVerifiedAt)}`}>
+            Verified
+          </span>
+        ) : (
+          <span
+            className="badge badge-unverified"
+            title="Hasn't clicked the signup verification link yet. Can't sign in until then; removed after 48 hours if never verified."
+          >
+            Unverified
+          </span>
+        ),
+    },
     {
       key: "role",
       header: "Role",

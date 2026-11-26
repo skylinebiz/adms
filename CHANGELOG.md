@@ -12,6 +12,46 @@ backward-compatible features, PATCH for backward-compatible fixes.
 > **2.3.0** onward, every change that lands gets its own version bump and
 > its own entry here, in the same commit as the change itself.
 
+## [2.23.0] - 2026-11-26
+
+### Added
+
+- **Email verification for public signup.** Signup now creates the company
+  and admin unverified and emails a single-use link (valid 24 hours). No
+  session is issued until the link is clicked; signing in before that is
+  refused with a "verify your email" message and a **Resend verification
+  email** button (needs the password; one email per minute). Signups still
+  unverified after 48 hours are deleted by the worker's hourly sweep, which
+  frees their slug and email.
+- **Forgot password.** "Forgot password?" on the login page emails a
+  single-use reset link (valid 60 minutes). The response is identical
+  whether or not the account exists. A reset also verifies the email.
+- **SMTP settings in the admin panel** (Settings -> Email (SMTP)): host,
+  port, SSL/TLS / STARTTLS / none, username, password, from address and
+  name, plus a **Public URL** used in email links. Changed SMTP values must
+  pass **Send test email** before Save is enabled, and the server re-checks
+  the connection on save. Required while public signups are on; optional
+  when they're off. The SMTP password is stored encrypted (AES-256-GCM,
+  keyed off `JWT_SECRET`) and never returned by the API.
+- **Disposable email block.** Signup refuses ~10,000 known throwaway
+  domains (Mailinator and friends, including subdomains). The list is
+  vendored; refresh it with `node scripts/update-disposable-domains.mjs`.
+- **Bot protection on signup:** a hidden honeypot field (bots get a fake
+  success, nothing is created) and optional Cloudflare Turnstile (site and
+  secret key in Settings; the secret is checked with Cloudflare on save).
+- Admin Users page shows a **Verified / Unverified** badge for each user.
+
+### Changed
+
+- **Public signups need working mail.** Until SMTP and the Public URL are
+  configured, the signup page shows "signups disabled" and the API refuses
+  signups, even with the Public signups setting on. Configure them in
+  Settings right after upgrading.
+- Every admin that existed before this release is marked verified, so no
+  existing account is locked out. Admins created by another admin, and the
+  seeded super admin, are verified on creation.
+- Upgraded to `nodemailer` 10 (new dependency).
+
 ## [2.22.1] - 2026-10-26
 
 ### Changed

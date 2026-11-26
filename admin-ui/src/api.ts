@@ -3,10 +3,13 @@ const BASE = "/api/admin";
 export class ApiError extends Error {
   status: number;
   details?: unknown;
-  constructor(status: number, message: string, details?: unknown) {
+  // Machine-readable reason some endpoints add (e.g. EMAIL_NOT_VERIFIED).
+  code?: string;
+  constructor(status: number, message: string, details?: unknown, code?: string) {
     super(message);
     this.status = status;
     this.details = details;
+    this.code = code;
   }
 }
 
@@ -19,7 +22,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const isJson = res.headers.get("content-type")?.includes("application/json");
   const body = isJson ? await res.json().catch(() => null) : null;
   if (!res.ok) {
-    throw new ApiError(res.status, body?.error ?? res.statusText, body?.details);
+    throw new ApiError(res.status, body?.error ?? res.statusText, body?.details, body?.code);
   }
   return body as T;
 }
@@ -68,6 +71,8 @@ export interface AdminUserSummary {
   role: "SUPER_ADMIN" | "COMPANY_ADMIN";
   companyId: string | null;
   mustChangePassword: boolean;
+  // Only on the admin-users list; null until the email is verified.
+  emailVerifiedAt?: string | null;
   createdAt?: string;
 }
 
@@ -160,7 +165,44 @@ export interface PlatformSettings {
   webhookMaxAttempts: number;
   webhookTimeoutMs: number;
   signupsEnabled: boolean;
+  publicBaseUrl: string | null;
+  smtpHost: string | null;
+  smtpPort: number | null;
+  smtpSecurity: SmtpSecurity | null;
+  smtpUser: string | null;
+  smtpFromEmail: string | null;
+  smtpFromName: string | null;
+  // Secrets are never returned, only whether they're set.
+  smtpPasswordSet: boolean;
+  turnstileSiteKey: string | null;
+  turnstileSecretKeySet: boolean;
+  // SMTP and public URL both set - required for public signups.
+  mailConfigured: boolean;
   updatedAt: string;
+}
+
+export type SmtpSecurity = "ssl" | "starttls" | "none";
+
+export interface SmtpFields {
+  smtpHost: string | null;
+  smtpPort: number | null;
+  smtpSecurity: SmtpSecurity | null;
+  smtpUser: string | null;
+  // Omit to keep the stored password; null clears it.
+  smtpPassword?: string | null;
+  smtpFromEmail: string | null;
+  smtpFromName: string | null;
+}
+
+export interface SettingsUpdate extends Partial<SmtpFields> {
+  dataRetentionDays?: number;
+  webhookMaxAttempts?: number;
+  webhookTimeoutMs?: number;
+  signupsEnabled?: boolean;
+  publicBaseUrl?: string | null;
+  turnstileSiteKey?: string | null;
+  // Omit to keep the stored key; null clears it.
+  turnstileSecretKey?: string | null;
 }
 
 export interface WebhookTemplate {
@@ -229,9 +271,23 @@ export interface WebhookDelivery {
 export const api = {
   login: (email: string, password: string) => post<{ user: AdminUserSummary }>("/auth/login", { email, password }),
   // Public - no session required.
-  getSignupStatus: () => get<{ signupsEnabled: boolean }>("/auth/signup-status"),
-  signup: (data: { companyName: string; slug: string; email: string; password: string }) =>
-    post<{ user: AdminUserSummary }>("/auth/signup", data),
+  getSignupStatus: () => get<{ signupsEnabled: boolean; turnstileSiteKey: string | null; passwordResetEnabled: boolean }>(
+      "/auth/signup-status"
+    ),
+  signup: (data: {
+    companyName: string;
+    slug: string;
+    email: string;
+    password: string;
+    turnstileToken?: string;
+    website?: string;
+  }) => post<{ verificationRequired: true; email: string }>("/auth/signup", data),
+  verifyEmail: (token: string) => post<{ user: AdminUserSummary }>("/auth/verify-email", { token }),
+  resendVerification: (email: string, password: string) =>
+    post<{ ok: true }>("/auth/resend-verification", { email, password }),
+  forgotPassword: (email: string) => post<{ ok: true; message: string }>("/auth/forgot-password", { email }),
+  resetPassword: (token: string, password: string) =>
+    post<{ user: AdminUserSummary }>("/auth/reset-password", { token, password }),
   logout: () => post<{ ok: true }>("/auth/logout"),
   me: () => get<{ user: AdminUserSummary }>("/auth/me"),
   changePassword: (currentPassword: string, newPassword: string) =>
@@ -351,12 +407,8 @@ export const api = {
     post<{ ok: true; deleted: number }>("/raw-requests/delete-bulk", { ids }),
 
   getSettings: () => get<{ settings: PlatformSettings }>("/settings"),
-  updateSettings: (
-    data: Partial<{
-      dataRetentionDays: number;
-      webhookMaxAttempts: number;
-      webhookTimeoutMs: number;
-      signupsEnabled: boolean;
-    }>
-  ) => patch<{ settings: PlatformSettings }>("/settings", data),
+  updateSettings: (data: SettingsUpdate) => patch<{ settings: PlatformSettings }>("/settings", data),
+  // Sends a real email with unsaved SMTP values (to the signed-in super admin by default).
+  testSmtp: (data: SmtpFields & { smtpHost: string; smtpPort: number; to?: string }) =>
+    post<{ ok: true; to: string }>("/settings/smtp/test", data),
 };

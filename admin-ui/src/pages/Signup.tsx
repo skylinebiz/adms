@@ -1,12 +1,12 @@
-import { FormEvent, useEffect, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../api";
 import { slugify } from "../utils/slug";
+import Turnstile, { TurnstileHandle } from "../components/Turnstile";
 
 export default function Signup() {
-  const { user, loading, refresh } = useAuth();
-  const navigate = useNavigate();
+  const { user, loading } = useAuth();
   const [companyName, setCompanyName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
@@ -18,11 +18,21 @@ export default function Signup() {
   // null while loading. A failed status check falls back to showing the
   // form - the server still refuses the actual signup if it's disabled.
   const [signupsEnabled, setSignupsEnabled] = useState<boolean | null>(null);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const turnstile = useRef<TurnstileHandle>(null);
+  // Honeypot: hidden from people, filled in by form-filling bots.
+  const [website, setWebsite] = useState("");
+  // Set once the account is created and the verification email is sent.
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   useEffect(() => {
     api
       .getSignupStatus()
-      .then(({ signupsEnabled }) => setSignupsEnabled(signupsEnabled))
+      .then(({ signupsEnabled, turnstileSiteKey }) => {
+        setSignupsEnabled(signupsEnabled);
+        setTurnstileSiteKey(turnstileSiteKey);
+      })
       .catch(() => setSignupsEnabled(true));
   }, []);
 
@@ -40,13 +50,25 @@ export default function Signup() {
       setError("Password and confirmation do not match");
       return;
     }
+    if (turnstileSiteKey && !turnstileToken) {
+      setError("Please complete the security check");
+      return;
+    }
     setSubmitting(true);
     try {
-      await api.signup({ companyName, slug, email, password });
-      await refresh();
-      navigate("/");
+      const result = await api.signup({
+        companyName,
+        slug,
+        email,
+        password,
+        turnstileToken: turnstileToken ?? undefined,
+        website: website || undefined,
+      });
+      setSentTo(result.email);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Signup failed");
+      // A Turnstile token is single use, even when the signup failed.
+      turnstile.current?.reset();
     } finally {
       setSubmitting(false);
     }
@@ -57,6 +79,26 @@ export default function Signup() {
       <div className="login-page">
         <div className="login-box">
           <p className="muted">Loading…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (sentTo !== null) {
+    return (
+      <div className="login-page">
+        <div className="login-box">
+          <h1>Check your inbox</h1>
+          <p>
+            We sent a verification link to <strong>{sentTo}</strong>. Click it to finish creating your company.
+          </p>
+          <p className="muted">
+            The link works for 24 hours. If it doesn't arrive, check your spam folder, or sign in with your email and
+            password to send a new one. Unverified signups are removed after 48 hours.
+          </p>
+          <p className="muted" style={{ marginTop: 12, textAlign: "center" }}>
+            <Link to="/login">Go to sign in</Link>
+          </p>
         </div>
       </div>
     );
@@ -139,6 +181,22 @@ export default function Signup() {
             </div>
           )}
         </div>
+        {/* Honeypot - off-screen and skipped by keyboard and screen readers. */}
+        <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
+          <label>
+            Website
+            <input
+              name="website"
+              tabIndex={-1}
+              autoComplete="off"
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+            />
+          </label>
+        </div>
+        {turnstileSiteKey && (
+          <Turnstile ref={turnstile} siteKey={turnstileSiteKey} onToken={setTurnstileToken} onError={setError} />
+        )}
         <button className="btn btn-primary" type="submit" disabled={submitting} style={{ width: "100%" }}>
           {submitting ? "Creating…" : "Create company"}
         </button>

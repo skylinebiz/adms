@@ -30,7 +30,8 @@ setting — ZKTeco X100-C, SpeedFace, EFace, eSSL models, and similar.
 walks through the whole process below.
 
 1. **Sign up** at [adms.adrk.in/admin/signup](https://adms.adrk.in/admin/signup).
-   Pick a company name and a short URL slug (e.g. `acme-corp`).
+   Pick a company name and a short URL slug (e.g. `acme-corp`), then click
+   the verification link we email you to activate the account.
 2. **Point your device** at the server. On the device go to
    **Menu → COMM → Cloud Server Setting**, turn **Enable Domain Name** ON,
    and enter:

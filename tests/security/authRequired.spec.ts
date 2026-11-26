@@ -5,7 +5,8 @@ import { app } from "../helpers/securityTestApp";
 import { config } from "../../src/config";
 
 // Every /api/admin/* route except the handful that are deliberately public
-// (login, signup, signup-status, logout, version) must reject a request before it ever
+// (login, signup, signup-status, verify-email, resend-verification,
+// forgot-password, reset-password, logout, version) must reject a request before it ever
 // touches a handler's business logic, for four distinct ways of not being a
 // legitimate session:
 //   - no cookie at all
@@ -77,6 +78,7 @@ const PROTECTED_ENDPOINTS: Endpoint[] = [
   // settings.ts
   { method: "get", path: "/api/admin/settings" },
   { method: "patch", path: "/api/admin/settings" },
+  { method: "post", path: "/api/admin/settings/smtp/test" },
 ];
 
 function expiredToken(): string {
