@@ -18,6 +18,7 @@ import {
   buildPasswordResetEmail,
   buildVerificationEmail,
   hashVerificationToken,
+  isEmailVerified,
   newPasswordResetToken,
   newVerificationToken,
 } from "../utils/emailVerification";
@@ -99,7 +100,7 @@ authRouter.post("/login", async (req, res) => {
 
   // Only revealed after the right password, so it says nothing about
   // whether an email is registered.
-  if (!user.emailVerifiedAt) {
+  if (!isEmailVerified(user)) {
     res.status(403).json({
       error: "Verify your email address first. Check your inbox for the link, or send a new one.",
       code: "EMAIL_NOT_VERIFIED",
@@ -326,7 +327,7 @@ authRouter.post("/resend-verification", async (req, res) => {
     res.status(401).json({ error: "Invalid email or password" });
     return;
   }
-  if (user.emailVerifiedAt) {
+  if (isEmailVerified(user)) {
     res.status(400).json({ error: "This email is already verified. Sign in instead." });
     return;
   }

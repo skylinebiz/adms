@@ -31,8 +31,9 @@ export interface RetentionSweepResult {
 // One exception: a public signup whose email was never verified within
 // UNVERIFIED_SIGNUP_TTL_HOURS is deleted whole (company and its admins), so
 // junk signups don't pile up and their slug/email are freed. Only companies
-// where every admin is unverified and no device is registered qualify;
-// every account that existed before email verification was marked verified.
+// where every admin is unverified (see isEmailVerified) and no device is
+// registered qualify; accounts that never went through the new signup
+// flow can never match.
 export async function runRetentionSweep(): Promise<RetentionSweepResult> {
   const settings = await getOrCreatePlatformSettings(prisma);
   const cutoff = computeRetentionCutoff(settings.dataRetentionDays);
@@ -47,7 +48,9 @@ export async function runRetentionSweep(): Promise<RetentionSweepResult> {
   const unverifiedCompanies = await prisma.company.deleteMany({
     where: {
       createdAt: { lt: new Date(Date.now() - UNVERIFIED_SIGNUP_TTL_HOURS * 60 * 60 * 1000) },
-      adminUsers: { some: {}, every: { emailVerifiedAt: null } },
+      // Same rule as isEmailVerified(): only admins who were sent a
+      // verification email and never clicked it count as unverified.
+      adminUsers: { some: {}, every: { emailVerifiedAt: null, emailVerificationSentAt: { not: null } } },
       devices: { none: {} },
     },
   });

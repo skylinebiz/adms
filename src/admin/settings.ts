@@ -205,12 +205,14 @@ settingsRouter.patch("/", async (req, res) => {
       }
     }
 
-    // Public signups send a verification email, so they can't be on
-    // without working mail. Only enforced when this save touches signups
-    // or mail, so an older deployment with signups on and no SMTP can
-    // still change unrelated settings.
+    // Public signups send a verification email, so they can't be turned
+    // on without working mail, and mail can't be removed while they're on.
+    // Re-sending signupsEnabled: true unchanged (the previous admin UI sends
+    // every field on every save) is not blocked, so a deployment with
+    // signups on and no SMTP yet can still save unrelated settings.
     const after = { ...current, ...(data as Partial<PlatformSettings>) };
-    if (after.signupsEnabled && touched(["signupsEnabled", ...MAIL_KEYS]) && !isMailConfigured(after)) {
+    const turningSignupsOn = patch.signupsEnabled === true && !current.signupsEnabled;
+    if (after.signupsEnabled && (turningSignupsOn || touched(MAIL_KEYS)) && !isMailConfigured(after)) {
       throw new SettingsError(
         "Public signups need working SMTP settings and a public URL, because every signup must verify its email. Configure both, or turn signups off."
       );

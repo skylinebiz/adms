@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 import { prisma } from "../../src/db/client";
 import { cleanupAll, createAdmin, createCompany, RUN_TAG, TestAdmin, TestCompany } from "../helpers/securityTestApp";
 import { MailTransport, setMailTransportFactory, SmtpConfig } from "../../src/utils/mailer";
@@ -594,5 +596,88 @@ describe("admin users list shows verification state", () => {
 
     const [verified] = await list(adminA.email);
     expect(verified.emailVerifiedAt).not.toBeNull();
+  });
+});
+
+// What production looks like right after the upgrade: accounts and sessions
+// that predate email verification, rows written by the previous server
+// version while the deploy rolls, and browsers still running the previous
+// admin UI. None of them may be locked out, cleaned up, or start failing.
+describe("upgrade safety (existing users and sessions)", () => {
+  // An account exactly as the previous server writes it: no verification
+  // columns set at all (emailVerifiedAt and emailVerificationSentAt null).
+  async function legacyAdmin(companyId: string | null, role: "SUPER_ADMIN" | "COMPANY_ADMIN" = "COMPANY_ADMIN") {
+    const email = `legacy-${RUN_TAG}-${++seq}@example.com`;
+    const password = "legacy-password-1";
+    const user = await prisma.adminUser.create({
+      data: { email, passwordHash: await bcrypt.hash(password, 4), role, companyId },
+    });
+    expect(user.emailVerifiedAt).toBeNull();
+    expect(user.emailVerificationSentAt).toBeNull();
+    return { user, email, password };
+  }
+
+  it("a session token issued before the upgrade keeps working on protected routes", async () => {
+    const { user } = await legacyAdmin(companyA.id);
+    // Signed exactly as the previous release did: same secret, same payload
+    // shape, same library - jwt.ts and requireAdminAuth.ts are unchanged.
+    const oldToken = jwt.sign(
+      { sub: user.id, email: user.email, role: "COMPANY_ADMIN", companyId: companyA.id },
+      config.jwtSecret,
+      { expiresIn: "12h" }
+    );
+    const cookie = `${config.adminSessionCookieName}=${oldToken}`;
+    const me = await httpGet("/api/admin/auth/me").set("Cookie", cookie);
+    expect(me.status).toBe(200);
+    expect(me.body.user.email).toBe(user.email);
+    expect((await httpGet("/api/admin/devices").set("Cookie", cookie)).status).toBe(200);
+  });
+
+  it("an account written by the previous server version can still log in with its password", async () => {
+    const { email, password } = await legacyAdmin(companyA.id);
+    const res = await httpPost("/api/admin/auth/login").send({ email, password });
+    expect(res.status).toBe(200);
+    expect(String(res.headers["set-cookie"])).toContain(`${config.adminSessionCookieName}=`);
+  });
+
+  it("a legacy super admin can still log in", async () => {
+    const { email, password } = await legacyAdmin(null, "SUPER_ADMIN");
+    expect((await httpPost("/api/admin/auth/login").send({ email, password })).status).toBe(200);
+  });
+
+  it("the cleanup never deletes an old company whose admins predate verification, even with no devices", async () => {
+    const company = await createCompany();
+    await legacyAdmin(company.id);
+    await prisma.company.update({
+      where: { id: company.id },
+      data: { createdAt: new Date(Date.now() - 365 * 24 * 60 * 60 * 1000) },
+    });
+    await runRetentionSweep();
+    expect(await prisma.company.findUnique({ where: { id: company.id } })).not.toBeNull();
+  });
+
+  it("legacy accounts show as verified in the admin users list", async () => {
+    const { email } = await legacyAdmin(companyA.id);
+    const res = await httpGet(`/api/admin/admin-users?search=${encodeURIComponent(email)}`).set("Cookie", superAdmin.cookie);
+    expect(res.body.adminUsers[0].emailVerified).toBe(true);
+  });
+
+  it("a save from the previous admin UI (sends every field) still works before SMTP is configured", async () => {
+    await configureMail({ smtpHost: null, publicBaseUrl: null });
+    const res = await httpPatch("/api/admin/settings")
+      .set("Cookie", superAdmin.cookie)
+      .send({ signupsEnabled: true, dataRetentionDays: 30, webhookMaxAttempts: 5, webhookTimeoutMs: 8000 });
+    expect(res.status).toBe(200);
+  });
+
+  it("turning signups back on (from off) without mail is still refused", async () => {
+    await configureMail({ smtpHost: null, publicBaseUrl: null, signupsEnabled: false });
+    const res = await httpPatch("/api/admin/settings").set("Cookie", superAdmin.cookie).send({ signupsEnabled: true });
+    expect(res.status).toBe(400);
+  });
+
+  it("signup-status keeps the old signupsEnabled field (new fields are additions)", async () => {
+    const res = await httpGet("/api/admin/auth/signup-status");
+    expect(typeof res.body.signupsEnabled).toBe("boolean");
   });
 });

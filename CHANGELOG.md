@@ -12,6 +12,23 @@ backward-compatible features, PATCH for backward-compatible fixes.
 > **2.3.0** onward, every change that lands gets its own version bump and
 > its own entry here, in the same commit as the change itself.
 
+## [2.23.1] - 2026-11-26
+
+### Fixed
+
+- Accounts written by the previous server version during a rolling deploy
+  (after the 2.23.0 migration, before the new server starts) could have been
+  refused at login, and such a signup deleted by the unverified-signup
+  cleanup. An account now counts as unverified only if a verification email
+  was actually sent to it; login, resend, the cleanup and the Admin Users
+  badge all use this one rule (`isEmailVerified`).
+- Saving Settings from a browser still running the previous admin UI (which
+  sends every field) failed while SMTP was not configured. A save is now
+  refused only if it turns signups on from off, or changes mail settings
+  while signups are on.
+- Added upgrade-safety tests: pre-upgrade session tokens, legacy logins, the
+  cleanup sparing pre-upgrade companies, and saves from the previous UI.
+
 ## [2.23.0] - 2026-11-26
 
 ### Added

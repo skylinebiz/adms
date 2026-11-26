@@ -111,8 +111,11 @@ export default function AdminUsers() {
       key: "verified",
       header: "Email status",
       render: (u) =>
-        u.emailVerifiedAt ? (
-          <span className="badge badge-verified" title={`Verified ${formatDateTime(u.emailVerifiedAt)}`}>
+        u.emailVerified !== false ? (
+          <span
+            className="badge badge-verified"
+            title={u.emailVerifiedAt ? `Verified ${formatDateTime(u.emailVerifiedAt)}` : "Verified"}
+          >
             Verified
           </span>
         ) : (

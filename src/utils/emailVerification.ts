@@ -11,6 +11,20 @@ export const RESEND_COOLDOWN_MS = 60 * 1000;
 // and email for a real signup.
 export const UNVERIFIED_SIGNUP_TTL_HOURS = 48;
 
+// The one definition of "verified" used by login, resend, the admin-users
+// list and the unverified-signup cleanup. An account is unverified only when
+// a verification email was actually sent to it and never clicked. Accounts
+// that never went through the new signup flow count as verified - including
+// any written by the previous server version during a rolling deploy, after
+// the migration ran but before the new server took over. They must never be
+// locked out or cleaned up.
+export function isEmailVerified(user: {
+  emailVerifiedAt: Date | null;
+  emailVerificationSentAt: Date | null;
+}): boolean {
+  return user.emailVerifiedAt !== null || user.emailVerificationSentAt === null;
+}
+
 export function hashVerificationToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }

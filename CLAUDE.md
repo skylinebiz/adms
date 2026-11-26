@@ -93,7 +93,10 @@ reading it all.
 - A super admin can disable public signup (Settings; `signup-status` is public).
 - **Signup email verification (2.23.0):** signup creates the admin with
   `emailVerifiedAt` null and emails a link (`/admin/verify-email`); login is
-  refused (403 `EMAIL_NOT_VERIFIED`) until verified. Admins created by
+  refused (403 `EMAIL_NOT_VERIFIED`) until verified. "Unverified" means a verification
+  email was sent and never clicked (`isEmailVerified`); rows with no
+  verification columns set (pre-2.23 or written by an older server mid-deploy)
+  count as verified and must never be locked out or cleaned up. Admins created by
   another admin or the seed are verified on creation. Signup is only open
   while signups are on AND mail is configured (SMTP + `publicBaseUrl`).
   Guards: honeypot field `website`, optional Turnstile, disposable-domain

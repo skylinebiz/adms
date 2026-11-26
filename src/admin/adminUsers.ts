@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/client";
 import { requireSuperAdmin, resolveCompanyScope } from "../middleware/requireAdminAuth";
 import { buildOrderBy, buildSearch, dataTableQuerySchema, SortColumns } from "../utils/datatable";
+import { isEmailVerified } from "../utils/emailVerification";
 
 export const adminUsersRouter = Router();
 
@@ -15,6 +16,7 @@ function toPublicUser(user: {
   companyId: string | null;
   mustChangePassword: boolean;
   emailVerifiedAt: Date | null;
+  emailVerificationSentAt: Date | null;
   createdAt: Date;
 }) {
   return {
@@ -23,7 +25,8 @@ function toPublicUser(user: {
     role: user.role,
     companyId: user.companyId,
     mustChangePassword: user.mustChangePassword,
-    // Null until a public signup clicks its verification link (see auth.ts).
+    emailVerified: isEmailVerified(user),
+    // When the link was clicked; null for accounts that never needed one.
     emailVerifiedAt: user.emailVerifiedAt,
     createdAt: user.createdAt,
   };

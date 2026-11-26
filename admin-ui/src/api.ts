@@ -71,7 +71,8 @@ export interface AdminUserSummary {
   role: "SUPER_ADMIN" | "COMPANY_ADMIN";
   companyId: string | null;
   mustChangePassword: boolean;
-  // Only on the admin-users list; null until the email is verified.
+  // Only on the admin-users list.
+  emailVerified?: boolean;
   emailVerifiedAt?: string | null;
   createdAt?: string;
 }
